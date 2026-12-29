@@ -1,11 +1,40 @@
-import type { JobStatusResponse, VideoResult } from "./types";
+import type {
+  JobStatusResponse,
+  Library,
+  Mix,
+  Settings,
+  VideoInfo,
+} from "./types";
 
-export async function searchVideos(query: string): Promise<VideoResult[]> {
-  const res = await fetch(`/api/search?query=${encodeURIComponent(query)}`);
-  if (!res.ok) throw new Error("Search failed");
-  const data = await res.json();
-  return data.results as VideoResult[];
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? "Something went wrong. Please try again.");
+  return data as T;
 }
+
+function putJson<T>(url: string, body: unknown): Promise<T> {
+  return requestJson<T>(url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export const getVideoInfo = (url: string) =>
+  requestJson<VideoInfo>(`/api/video?url=${encodeURIComponent(url)}`);
+
+export const getSettings = () => requestJson<Settings>("/api/settings");
+
+export const setFolder = (folder: string) => putJson<Settings>("/api/settings", { folder });
+
+export const getLibrary = () => requestJson<Library>("/api/library");
+
+export const getLyrics = (name: string) =>
+  requestJson<{ lyrics: string }>(`/api/library/lyrics?name=${encodeURIComponent(name)}`);
+
+export const trackUrl = (name: string, track: keyof Mix) =>
+  `/api/library/track?name=${encodeURIComponent(name)}&track=${track}`;
 
 export async function startMp3Download(videoUrl: string, videoTitle?: string): Promise<{ job_id: string }> {
   const res = await fetch("/api/download-mp3", {
@@ -45,7 +74,7 @@ export async function pollMp3Status(jobId: string): Promise<JobStatusResponse> {
   return res.json();
 }
 
-export async function getConfig(): Promise<{ karaokeEnabled: boolean; outputDir: string | null }> {
+export async function getConfig(): Promise<{ karaokeEnabled: boolean }> {
   const res = await fetch("/api/config");
   if (!res.ok) throw new Error("Failed to fetch config");
   return res.json();
@@ -53,13 +82,12 @@ export async function getConfig(): Promise<{ karaokeEnabled: boolean; outputDir:
 
 export async function saveToServer(
   jobId: string,
-  type: "karaoke" | "karaoke-mp3" | "mp3",
   subPath: string,
 ): Promise<{ saved_to: string }> {
   const res = await fetch("/api/save-to-server", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ job_id: jobId, type, sub_path: subPath }),
+    body: JSON.stringify({ job_id: jobId, sub_path: subPath }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

@@ -6,7 +6,7 @@ const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Karaoke Maker",
-  description: "Search YouTube, download MP3s and generate karaoke tracks",
+  description: "Turn YouTube links into karaoke tracks with your own music and singer levels",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -1,15 +1,22 @@
-import os
+import shutil
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
+import ytdlp
 from main import app, _jobs
 
 client = TestClient(app)
 
 YOUTUBE_URL = "https://www.youtube.com/watch?v=test123"
+
+
+@pytest.fixture(autouse=True)
+def _no_cookies(monkeypatch):
+    monkeypatch.delenv("YOUTUBE_COOKIES_FILE", raising=False)
 
 
 def _reset_jobs():
@@ -21,51 +28,91 @@ def test_health():
     assert response.status_code == 200
 
 
-@patch("main.subprocess.run")
-@patch("main.Path.glob")
-def test_download_success(mock_glob, mock_run, tmp_path):
+def _download(title="My Song", **result):
     _reset_jobs()
-    fake_mp3 = tmp_path / "My Song.mp3"
-    fake_mp3.write_bytes(b"ID3fake")
-
-    mock_run.return_value = MagicMock(returncode=0, stderr="")
-    mock_glob.return_value = [fake_mp3]
-
-    response = client.post("/download", json={"video_url": YOUTUBE_URL})
-
+    with patch("ytdlp.subprocess.run", return_value=MagicMock(stdout="", **result)) as run:
+        response = client.post("/download", json={"video_url": YOUTUBE_URL, "video_title": title})
     assert response.status_code == 200
-    data = response.json()
-    assert "job_id" in data
-    assert data["file_name"].endswith(".mp3")
-
-    # yt-dlp called with correct flags
-    call_args = mock_run.call_args[0][0]
-    assert "yt-dlp" in call_args
-    assert "--audio-format" in call_args
-    assert "mp3" in call_args
-    assert YOUTUBE_URL in call_args
+    return client.get(f"/status/{response.json()['job_id']}").json(), run.call_args[0][0]
 
 
-@patch("main.subprocess.run")
-def test_download_ytdlp_failure(mock_run):
-    _reset_jobs()
-    mock_run.return_value = MagicMock(returncode=1, stderr="video unavailable")
+def test_download_success():
+    status, command = _download(returncode=0, stderr="")
+    assert status["status"] == "done"
+    assert command[command.index("--audio-format") + 1] == "mp3"
+    assert command[-2:] == ["--", YOUTUBE_URL]
+    assert "--cookies" not in command
+    assert "--no-check-certificate" not in command  # login cookies need a verified connection
 
-    response = client.post("/download", json={"video_url": YOUTUBE_URL})
-    assert response.status_code == 500
-    assert "video unavailable" in response.json()["detail"]
+
+@pytest.mark.skipif(not shutil.which("yt-dlp"), reason="yt-dlp not installed")
+@pytest.mark.parametrize("title", ["My Song", "100% Love %(id)s", "???", "গান " * 60])
+def test_ytdlp_writes_the_file_we_serve(title):
+    status, command = _download(title=title, returncode=0, stderr="")
+    template = command[command.index("-o") + 1]
+    name = subprocess.run(
+        ["yt-dlp", "--ignore-config", "--load-info-json", "-", "--skip-download", "--print", "filename", "-o", template],
+        input='{"id": "x", "title": "t", "ext": "mp3", "url": "http://localhost/x.mp3", "extractor": "generic"}',
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert name == _jobs[status["job_id"]]["path"]
+    assert 4 < len(Path(name).name.encode()) <= 210
 
 
-@patch("main.subprocess.run")
-@patch("main.Path.glob")
-def test_download_no_mp3_produced(mock_glob, mock_run):
-    _reset_jobs()
-    mock_run.return_value = MagicMock(returncode=0, stderr="")
-    mock_glob.return_value = []
+def test_download_uses_the_configured_cookies(tmp_path, monkeypatch):
+    cookies = tmp_path / "cookies.txt"
+    cookies.write_text(".youtube.com\tTRUE\t/\tTRUE\t1999999999\tSID\tdummy\n")
+    monkeypatch.setenv("YOUTUBE_COOKIES_FILE", str(cookies))
+    status, command = _download(returncode=0, stderr="")
+    assert status["status"] == "done"
+    copy = Path(command[command.index("--cookies") + 1])
+    assert copy != cookies and not copy.exists()
 
-    response = client.post("/download", json={"video_url": YOUTUBE_URL})
-    assert response.status_code == 500
-    assert "No MP3" in response.json()["detail"]
+
+def test_bot_check_is_explained():
+    status, _ = _download(returncode=1, stderr="ERROR: Sign in to confirm you\u2019re not a bot.")
+    assert status["error"] == ytdlp.BOT_CHECK_MESSAGE
+
+
+def test_ytdlp_module_matches_the_karaoke_driver_copy():
+    ours = Path(ytdlp.__file__)
+    theirs = ours.parent.parent / "karaoke_driver/modules/ytdlp.py"
+    if not theirs.exists():
+        pytest.skip("karaoke_driver is not next to this service")
+    assert ours.read_text() == theirs.read_text()
+
+
+def test_download_ytdlp_failure():
+    status, _ = _download(returncode=1, stderr="video unavailable")
+    assert status["status"] == "error"
+    assert "video unavailable" in status["error"]
+
+
+@pytest.mark.skipif(not shutil.which("yt-dlp"), reason="yt-dlp not installed")
+def test_ytdlp_accepts_all_our_options():
+    """yt-dlp must get past option parsing (it once rejected an invented flag)."""
+    _, command = _download(returncode=0, stderr="")
+    result = subprocess.run([*command[:-2], "--version"], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("link", ["--exec=whoami", "file:///etc/passwd", "https://youtube.com.evil.com/x"])
+def test_download_rejects_other_links(link):
+    assert client.post("/download", json={"video_url": link}).status_code == 400
+
+
+def test_save_stays_inside_the_output_folder(tmp_path, monkeypatch):
+    song = tmp_path / "song.mp3"
+    song.write_bytes(b"ID3")
+    _jobs["save_job"] = {"status": "done", "path": str(song), "error": None}
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setenv("HOST_OUTPUT_DIR", "/home/me/Karaoke/MP3")
+
+    ok = client.post("/save/save_job", json={"sub_path": "mix"})
+    assert ok.json() == {"saved_to": "/home/me/Karaoke/MP3/mix/song.mp3"}
+    assert (tmp_path / "out/mix/song.mp3").exists()
+    for bad in ("../out-evil", "/etc", "../.."):
+        assert client.post("/save/save_job", json={"sub_path": bad}).status_code == 400
 
 
 def test_get_file_not_found():

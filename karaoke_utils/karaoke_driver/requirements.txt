@@ -1,5 +1,7 @@
-fastapi==0.111.0
+fastapi==0.115.6
 uvicorn[standard]==0.29.0
 demucs
 torchaudio<2.6.0
 soundfile
+requests==2.31.0
+moviepy==1.0.3

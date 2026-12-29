@@ -4,9 +4,10 @@ import { KaraokeStatusModal } from "@/components/KaraokeStatusModal";
 
 jest.mock("@/lib/api", () => ({
   pollJobStatus: jest.fn(),
+  pollMp3Status: jest.fn(),
 }));
 
-import { pollJobStatus } from "@/lib/api";
+import { pollJobStatus, pollMp3Status } from "@/lib/api";
 
 describe("KaraokeStatusModal", () => {
   beforeEach(() => {
@@ -56,22 +57,30 @@ describe("KaraokeStatusModal", () => {
     });
   });
 
-  it("shows download button when status is done", async () => {
+  it("links to the player when the song is done", async () => {
     (pollJobStatus as jest.Mock).mockResolvedValue({
       job_id: "job123",
       status: "done",
-      progress_message: "Karaoke video ready",
+      progress_message: "Karaoke ready",
       error: null,
+      library_name: "A & B",
     });
-
     render(<KaraokeStatusModal {...defaultProps} />);
     await act(async () => {
       jest.advanceTimersByTime(3100);
     });
+    expect(screen.getByRole("link", { name: /play now/i })).toHaveAttribute("href", "/library?song=A%20%26%20B");
+  });
 
-    await waitFor(() => {
-      expect(screen.getByText(/download karaoke/i)).toBeInTheDocument();
+  it("offers the MP3 download in mp3 mode", async () => {
+    (pollMp3Status as jest.Mock).mockResolvedValue({
+      job_id: "job123", status: "done", progress_message: "MP3 ready", error: null,
     });
+    render(<KaraokeStatusModal {...defaultProps} mode="mp3" />);
+    await act(async () => {
+      jest.advanceTimersByTime(3100);
+    });
+    expect(screen.getByRole("link", { name: /download mp3/i })).toHaveAttribute("href", "/api/download?job_id=job123");
   });
 
   it("shows error message when status is error", async () => {

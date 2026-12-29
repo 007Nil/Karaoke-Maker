@@ -1,14 +1,12 @@
 """Tests for the FastAPI karaoke service and pipeline orchestration."""
 import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from job_store import JobStatus, store
-from main import app
 
-client = TestClient(app)
 
 YOUTUBE_URL = "https://www.youtube.com/watch?v=test123"
 
@@ -23,62 +21,71 @@ def _wait_for_job(job_id: str, target_statuses, timeout: float = 5.0, interval: 
     return store.get(job_id)
 
 
+def get_client():
+    from main import app
+    return TestClient(app)
+
+
 def test_health():
+    from main import app
+    client = TestClient(app)
     response = client.get("/health")
     assert response.status_code == 200
 
 
 def test_status_not_found():
+    from main import app
+    client = TestClient(app)
     response = client.get("/status/nonexistent")
     assert response.status_code == 404
 
 
-def test_file_not_found():
-    response = client.get("/file/nonexistent")
-    assert response.status_code == 404
+@pytest.fixture
+def output_dir(tmp_path, monkeypatch):
+    base = tmp_path / "out"
+    base.mkdir()
+    monkeypatch.setenv("OUTPUT_DIR", str(base))
+    monkeypatch.delenv("HOST_OUTPUT_DIR", raising=False)
+    return base
 
 
-@patch("main.ytube.get_video_title", return_value="Test Song")
-@patch("main.ytube.download_youtube_video")
-@patch("main.ve.extract_audio_from_video")
-@patch("main.vr.remove_vocals")
-@patch("main.utils.copy_accompaniment_file")
-@patch("main.utils.convert_wav_to_mp3")
-@patch("main.ve.add_audio_to_video")
-@patch("main.utils.rename_final_video", return_value="/tmp/karaoke_test/Test Song.mp4")
-def test_pipeline_success(
-    mock_rename, mock_add_audio, mock_convert, mock_copy,
-    mock_remove_vocals, mock_extract, mock_download, mock_title,
-    tmp_path,
-):
-    # Create the fake output file so FileResponse can serve it
-    fake_output = tmp_path / "Test Song.mp4"
-    fake_output.write_bytes(b"\x00" * 100)
-    mock_rename.return_value = str(fake_output)
+@pytest.mark.parametrize("url", [YOUTUBE_URL, "https://music.youtube.com/watch?v=test123"])
+def test_pipeline_success(url, output_dir, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    with patch("main.tempfile.mkdtemp", return_value=str(work)), \
+         patch("main.ytube.download_audio", return_value="Test Song"), \
+         patch("main.ytube.extract_audio"), \
+         patch("main.vr.separate", return_value=("music.wav", "vocals.wav")), \
+         patch("main.library.publish", return_value="Test Song") as publish:
+        client = get_client()
+        job_id = client.post("/karaoke", json={"video_url": url}).json()["job_id"]
+        _wait_for_job(job_id, {JobStatus.DONE, JobStatus.ERROR})
+        status = client.get(f"/status/{job_id}").json()
 
-    response = client.post("/karaoke", json={"video_url": YOUTUBE_URL})
-    assert response.status_code == 200
-    job_id = response.json()["job_id"]
-
-    job = _wait_for_job(job_id, {JobStatus.DONE, JobStatus.ERROR})
-    assert job is not None
-    assert job.status == JobStatus.DONE
-    assert job.output_path == str(fake_output)
-
-    # Verify all pipeline steps were called in order
-    mock_title.assert_called_once_with(YOUTUBE_URL)
-    mock_download.assert_called_once()
-    mock_extract.assert_called_once()
-    mock_remove_vocals.assert_called_once()
-    mock_copy.assert_called_once()
-    mock_convert.assert_called_once()
-    mock_add_audio.assert_called_once()
-    mock_rename.assert_called_once()
+    assert status["status"] == "done"
+    assert status["library_name"] == "Test Song"
+    publish.assert_called_once_with(job_id, "Test Song", "music.wav", "vocals.wav")
+    assert not work.exists()  # temporary files are cleaned up
 
 
-@patch("main.ytube.get_video_title", return_value="Test Song")
-@patch("main.ytube.download_youtube_video", side_effect=RuntimeError("download failed"))
-def test_pipeline_download_failure(mock_download, mock_title):
+def test_rejects_links_outside_youtube(output_dir):
+    response = get_client().post("/karaoke", json={"video_url": "--exec=whoami"})
+    assert response.status_code == 400
+
+
+def test_fails_immediately_without_an_output_folder(monkeypatch):
+    monkeypatch.delenv("OUTPUT_DIR", raising=False)
+    response = get_client().post("/karaoke", json={"video_url": YOUTUBE_URL})
+    assert response.status_code == 503
+    assert "OUTPUT_DIR" in response.json()["detail"]
+
+
+@patch("main.library.publish")
+@patch("main.ytube.download_audio", side_effect=RuntimeError("download failed"))
+def test_pipeline_download_failure(mock_download, mock_publish, output_dir):
+    from main import app
+    client = TestClient(app)
     response = client.post("/karaoke", json={"video_url": YOUTUBE_URL})
     assert response.status_code == 200
     job_id = response.json()["job_id"]
@@ -87,29 +94,20 @@ def test_pipeline_download_failure(mock_download, mock_title):
     assert job is not None
     assert job.status == JobStatus.ERROR
     assert "download failed" in (job.error or "")
+    mock_publish.assert_not_called()
 
 
 def test_status_queued_then_done():
     """Status endpoint returns correct data at each stage."""
+    from main import app
+    client = TestClient(app)
+
     # Inject a done job directly into the store
     store.create("manual_done")
-    store.set_done("manual_done", "/tmp/fake.mp4")
+    store.set_done("manual_done", library_name="Song")
 
     response = client.get("/status/manual_done")
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == JobStatus.DONE
     assert data["error"] is None
-
-
-def test_file_not_ready():
-    store.create("pending_job_kd")
-    response = client.get("/file/pending_job_kd")
-    assert response.status_code == 409
-
-
-def test_file_error_job():
-    store.create("error_job_kd")
-    store.set_error("error_job_kd", "something broke")
-    response = client.get("/file/error_job_kd")
-    assert response.status_code == 500

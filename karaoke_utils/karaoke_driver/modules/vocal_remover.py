@@ -1,6 +1,5 @@
 import logging
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -9,7 +8,8 @@ import torch
 logger = logging.getLogger(__name__)
 
 
-def remove_vocals(working_dir: str) -> None:
+def separate(working_dir: str) -> tuple[str, str]:
+    """Split original.mp3 and return the paths of the (music, vocals) WAV files."""
     audio_input = os.path.abspath(os.path.join(working_dir, "original.mp3"))
     stems_dir = os.path.join(working_dir, "stems")
 
@@ -20,6 +20,8 @@ def remove_vocals(working_dir: str) -> None:
         [
             "demucs",
             "--two-stems=vocals",
+            # The default rescales each stem on its own, which shifts their balance
+            "--clip-mode", "clamp",
             "--device", device,
             "-o", stems_dir,
             audio_input,
@@ -35,16 +37,13 @@ def remove_vocals(working_dir: str) -> None:
             f"{(result.stderr or result.stdout)[-500:] or 'no output'}"
         )
 
-    # demucs outputs: stems/<model>/original/no_vocals.wav
-    no_vocals = next(Path(stems_dir).glob("*/original/no_vocals.wav"), None)
-    if not no_vocals:
+    # demucs outputs: stems/<model>/original/{no_vocals,vocals}.wav
+    music = next(Path(stems_dir).glob("*/original/no_vocals.wav"), None)
+    vocals = next(Path(stems_dir).glob("*/original/vocals.wav"), None)
+    if not music or not vocals:
         raise RuntimeError(
-            f"demucs: no_vocals.wav not found under {stems_dir}. "
+            f"demucs: expected two stems under {stems_dir}. "
             f"Contents: {list(Path(stems_dir).rglob('*.wav'))}"
         )
-
-    # Place at working_dir/original/accompaniment.wav — where the rest of the pipeline expects it
-    out_dir = os.path.join(working_dir, "original")
-    os.makedirs(out_dir, exist_ok=True)
-    shutil.copy2(str(no_vocals), os.path.join(out_dir, "accompaniment.wav"))
-    logger.info("Vocal separation complete, accompaniment at %s/original/accompaniment.wav", working_dir)
+    logger.info("Separation complete: %s, %s", music, vocals)
+    return str(music), str(vocals)

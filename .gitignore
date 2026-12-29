@@ -221,3 +221,9 @@ yarn-debug.log*
 yarn-error.log*
 **/karaoke_env/
 **.mp3
+# YouTube login cookies
+*cookies*.txt
+
+# Next.js build output
+next-env.d.ts
+*.tsbuildinfo

@@ -1,18 +1,13 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { VideoCard } from "@/components/VideoCard";
-import type { VideoResult } from "@/lib/types";
+import type { VideoInfo } from "@/lib/types";
 
 // Mock next/image
 jest.mock("next/image", () => ({
   __esModule: true,
+  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
   default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img {...props} />,
-}));
-
-// Mock react-youtube
-jest.mock("react-youtube", () => ({
-  __esModule: true,
-  default: () => <div data-testid="youtube-player" />,
 }));
 
 // Mock api functions
@@ -23,40 +18,35 @@ jest.mock("@/lib/api", () => ({
 
 import { startMp3Download, startKaraoke } from "@/lib/api";
 
-const mockVideo: VideoResult = {
+const mockVideo: VideoInfo = {
   id: "abc123",
   title: "Test Song Title",
   link: "https://www.youtube.com/watch?v=abc123",
   thumbnailUrl: "https://i.ytimg.com/vi/abc123/hqdefault.jpg",
   channelName: "Test Channel",
-  viewCount: "1M views",
-  duration: "3:45",
 };
 
 describe("VideoCard", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it("renders video title, channel and duration", () => {
+  it("renders video title and channel", () => {
     render(<VideoCard video={mockVideo} />);
     expect(screen.getByText("Test Song Title")).toBeInTheDocument();
     expect(screen.getByText("Test Channel")).toBeInTheDocument();
-    expect(screen.getByText("3:45")).toBeInTheDocument();
   });
 
-  it("renders Stream, MP3 and Karaoke buttons", () => {
+  it("renders MP3 and Karaoke buttons", () => {
     render(<VideoCard video={mockVideo} />);
-    expect(screen.getAllByRole("button", { name: /stream/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /mp3/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /karaoke/i })).toBeInTheDocument();
   });
 
   it("calls startMp3Download when MP3 button clicked", async () => {
-    (startMp3Download as jest.Mock).mockResolvedValue({ job_id: "mp3_job_1", file_name: "song.mp3" });
-    const originalHref = window.location.href;
+    (startMp3Download as jest.Mock).mockResolvedValue({ job_id: "mp3_job_1" });
     render(<VideoCard video={mockVideo} />);
     fireEvent.click(screen.getByRole("button", { name: /mp3/i }));
     await waitFor(() => {
-      expect(startMp3Download).toHaveBeenCalledWith(mockVideo.link);
+      expect(startMp3Download).toHaveBeenCalledWith(mockVideo.link, mockVideo.title);
     });
   });
 
@@ -70,9 +60,10 @@ describe("VideoCard", () => {
     });
   });
 
-  it("shows YouTube player modal when Stream button clicked", () => {
+  it("shows why a karaoke job could not start", async () => {
+    (startKaraoke as jest.Mock).mockRejectedValue(new Error("Cannot write to /x"));
     render(<VideoCard video={mockVideo} />);
-    fireEvent.click(screen.getAllByRole("button", { name: /stream/i })[0]);
-    expect(screen.getByTestId("youtube-player")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /karaoke/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot write to /x");
   });
 });

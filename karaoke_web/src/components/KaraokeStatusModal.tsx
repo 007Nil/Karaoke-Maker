@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Download, Loader2, Save, X } from "lucide-react";
+import Link from "next/link";
+import { Check, Download, Loader2, Play, Save, X } from "lucide-react";
 import { pollJobStatus, pollMp3Status, saveToServer } from "@/lib/api";
 import type { JobStatus } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -43,14 +44,8 @@ interface KaraokeStatusModalProps {
   mode?: "karaoke" | "mp3";
 }
 
-// Inline save-to-server form for a single file type
-function SaveToServerForm({
-  jobId,
-  type,
-}: {
-  jobId: string;
-  type: "karaoke" | "karaoke-mp3" | "mp3";
-}) {
+// Inline save-to-server form
+function SaveToServerForm({ jobId }: { jobId: string }) {
   const [subPath, setSubPath] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedTo, setSavedTo] = useState<string | null>(null);
@@ -61,7 +56,7 @@ function SaveToServerForm({
     setSavedTo(null);
     setSaveError(null);
     try {
-      const result = await saveToServer(jobId, type, subPath);
+      const result = await saveToServer(jobId, subPath);
       setSavedTo(result.saved_to);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Save failed");
@@ -82,12 +77,12 @@ function SaveToServerForm({
   return (
     <div className="space-y-1.5">
       <p className="text-xs text-muted-foreground">
-        Sub-folder within the server output directory (leave blank to save in root):
+        Sub-folder of your MP3 folder (leave blank to save in it directly):
       </p>
       <div className="flex items-center gap-1">
         <Input
           className="h-7 text-xs font-mono"
-          placeholder="e.g. karaoke-songs/"
+          placeholder="e.g. favourites"
           value={subPath}
           onChange={(e) => setSubPath(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && !saving && handleSave()}
@@ -106,42 +101,30 @@ function SaveToServerForm({
   );
 }
 
-// One downloadable file row: download to computer + save to server
-function DownloadRow({
-  label,
-  href,
-  jobId,
-  type,
-  variant = "default",
-}: {
-  label: string;
-  href: string;
-  jobId: string;
-  type: "karaoke" | "karaoke-mp3" | "mp3";
-  variant?: "default" | "outline";
-}) {
+// Plain MP3: download to this device or save on the server
+function Mp3Actions({ jobId }: { jobId: string }) {
   const [showSave, setShowSave] = useState(false);
 
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <Button className="flex-1" variant={variant} asChild>
-          <a href={href} download>
+        <Button className="flex-1" asChild>
+          <a href={`/api/download?job_id=${jobId}`} download>
             <Download className="h-4 w-4 mr-2" />
-            {label}
+            Download MP3
           </a>
         </Button>
         <Button
           variant="outline"
           size="sm"
-          className="shrink-0"
+          className="h-9 shrink-0"
           onClick={() => setShowSave((v) => !v)}
           title="Save to server path"
         >
           <Save className="h-3.5 w-3.5" />
         </Button>
       </div>
-      {showSave && <SaveToServerForm jobId={jobId} type={type} />}
+      {showSave && <SaveToServerForm jobId={jobId} />}
     </div>
   );
 }
@@ -156,6 +139,7 @@ export function KaraokeStatusModal({
   const [status, setStatus] = useState<JobStatus>("queued");
   const [message, setMessage] = useState("Job queued…");
   const [error, setError] = useState<string | null>(null);
+  const [libraryName, setLibraryName] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const pollFn = mode === "mp3" ? pollMp3Status : pollJobStatus;
@@ -176,6 +160,7 @@ export function KaraokeStatusModal({
         setStatus(data.status);
         setMessage(data.progress_message);
         if (data.error) setError(data.error);
+        if (data.library_name) setLibraryName(data.library_name);
         if (data.status === "done" || data.status === "error") {
           clearInterval(intervalRef.current!);
         }
@@ -212,32 +197,15 @@ export function KaraokeStatusModal({
             </span>
           </div>
 
-          {isDone && mode === "karaoke" && (
-            <div className="flex flex-col gap-3">
-              <DownloadRow
-                label="Download Karaoke MP4"
-                href={`/api/download?job_id=${jobId}&type=karaoke`}
-                jobId={jobId}
-                type="karaoke"
-              />
-              <DownloadRow
-                label="Download Karaoke MP3"
-                href={`/api/download?job_id=${jobId}&type=karaoke-mp3`}
-                jobId={jobId}
-                type="karaoke-mp3"
-                variant="outline"
-              />
-            </div>
+          {isDone && libraryName && (
+            <Button className="w-full" asChild>
+              <Link href={`/library?song=${encodeURIComponent(libraryName)}`}>
+                <Play className="h-4 w-4" />
+                Play now
+              </Link>
+            </Button>
           )}
-
-          {isDone && mode === "mp3" && (
-            <DownloadRow
-              label="Download MP3"
-              href={`/api/download?job_id=${jobId}&type=mp3`}
-              jobId={jobId}
-              type="mp3"
-            />
-          )}
+          {isDone && mode === "mp3" && <Mp3Actions jobId={jobId} />}
         </div>
       </DialogContent>
     </Dialog>

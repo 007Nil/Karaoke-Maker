@@ -1,3 +1,4 @@
+/** @jest-environment node */
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/download-mp3/route";
 

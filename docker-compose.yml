@@ -7,33 +7,14 @@ services:
     ports:
       - "3000:3000"
     environment:
-      YOUTUBE_SEARCH_URL: http://youtube-search:8001
       MP3_DOWNLOAD_URL: http://mp3-download:8002
       KARAOKE_URL: http://karaoke-driver:8003
       KARAOKE_ENABLED: "true"   # set to "false" to hide Karaoke button (e.g. unsupported CPU)
-      OUTPUT_DIR: /home/sagniks/        # base dir for "save to server" downloads
     depends_on:
-      youtube-search:
-        condition: service_healthy
       mp3-download:
         condition: service_healthy
       karaoke-driver:
         condition: service_healthy
-    restart: unless-stopped
-
-  # ── YouTube search service ───────────────────────────────────────────────────
-  youtube-search:
-    build:
-      context: ./karaoke_utils/youtube_search
-      dockerfile: Dockerfile
-    ports:
-      - "8001:8001"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
     restart: unless-stopped
 
   # ── MP3 download service ─────────────────────────────────────────────────────
@@ -42,12 +23,24 @@ services:
       context: ./karaoke_utils/download_mp3
       dockerfile: Dockerfile
     ports:
-      - "8002:8002"
+      - "127.0.0.1:8002:8002"
     environment:
-      OUTPUT_DIR: /output
+      OUTPUT_DIR: /output/MP3
+      HOST_OUTPUT_DIR: ${KARAOKE_BASE_DIR}/MP3
+      YOUTUBE_COOKIES_FILE: ${YOUTUBE_COOKIES_FILE:+/run/youtube-cookies.txt}
     volumes:
       - mp3_tmp:/tmp
-      - /home/sagniks/karaoke-output:/output  # files saved here on the host
+      - type: bind  # the base folder on this computer, see .env.example
+        source: ${KARAOKE_BASE_DIR:?Set KARAOKE_BASE_DIR in .env (see .env.example)}
+        target: /output
+        bind:
+          create_host_path: false
+      - type: bind  # optional YouTube cookies; nothing is mounted unless set in .env
+        source: ${YOUTUBE_COOKIES_FILE:-/dev/null}
+        target: /run/youtube-cookies.txt
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
       interval: 10s
@@ -62,19 +55,43 @@ services:
       context: ./karaoke_utils/karaoke_driver
       dockerfile: Dockerfile
     ports:
-      - "8003:8003"
+      - "127.0.0.1:8003:8003"
     environment:
       OUTPUT_DIR: /output
+      HOST_OUTPUT_DIR: ${KARAOKE_BASE_DIR}  # shown in the web app
+      LYRICS_SERVICE_URL: http://lyrics-service:8004
+      YOUTUBE_COOKIES_FILE: ${YOUTUBE_COOKIES_FILE:+/run/youtube-cookies.txt}
     volumes:
       - karaoke_tmp:/tmp
       - model_cache:/root/.cache  # cache demucs/torch model weights
-      - /home/sagniks/karaoke-output:/output  # files saved here on the host
+      - type: bind  # the base folder on this computer, see .env.example
+        source: ${KARAOKE_BASE_DIR:?Set KARAOKE_BASE_DIR in .env (see .env.example)}
+        target: /output
+        bind:
+          create_host_path: false
+      - type: bind  # optional YouTube cookies; nothing is mounted unless set in .env
+        source: ${YOUTUBE_COOKIES_FILE:-/dev/null}
+        target: /run/youtube-cookies.txt
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 30s
+    restart: unless-stopped
+
+  # ── Lyrics service ───────────────────────────────────────────────────────────
+  lyrics-service:
+    build:
+      context: ./karaoke_utils/lyrics_service
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8004:8004"
+    environment:
+      GENIUS_API_TOKEN: "${GENIUS_API_TOKEN:-}"
     restart: unless-stopped
 
 volumes:

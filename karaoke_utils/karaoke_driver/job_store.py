@@ -1,5 +1,5 @@
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
@@ -19,8 +19,9 @@ class Job:
     job_id: str
     status: JobStatus = JobStatus.QUEUED
     progress_message: str = "Job queued"
-    output_path: Optional[str] = None
     error: Optional[str] = None
+    video_title: Optional[str] = None
+    library_name: Optional[str] = None  # Name of the saved song, once finished
 
 
 class JobStore:
@@ -45,12 +46,12 @@ class JobStore:
                 for key, value in kwargs.items():
                     setattr(job, key, value)
 
-    def set_done(self, job_id: str, output_path: str) -> None:
+    def set_done(self, job_id: str, library_name: str) -> None:
         self.update(
             job_id,
             status=JobStatus.DONE,
-            progress_message="Karaoke video ready",
-            output_path=output_path,
+            progress_message="Karaoke ready",
+            library_name=library_name,
         )
 
     def set_error(self, job_id: str, error: str) -> None:

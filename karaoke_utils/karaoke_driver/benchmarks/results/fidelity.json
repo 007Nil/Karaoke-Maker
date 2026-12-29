@@ -1,0 +1,42 @@
+{
+ "model": "htdemucs",
+ "audio_s": 20.0,
+ "checks": [
+  {
+   "check": "manual_loop==oracle(seg7.8,ov1.95)",
+   "n_chunks": 4,
+   "allclose_1e-4": true,
+   "max_abs_diff": 0.0
+  },
+  {
+   "check": "stream(seg7.8,ov2.0) vs oracle",
+   "rms_diff_db": -69.01544753260352,
+   "spectral_band_mean_db": 0.00024122132622462675,
+   "spectral_band_max_db": 0.0009314511003356615,
+   "spectral_bias_db": 1.853013015599687e-05,
+   "corr": 0.9999999382485243,
+   "seam_max_delta": 0.0,
+   "within_max_delta": 0.40392571687698364
+  },
+  {
+   "check": "stream(seg7.8,ov1.0) vs oracle",
+   "rms_diff_db": -68.81488403997638,
+   "spectral_band_mean_db": 0.00026712084135444545,
+   "spectral_band_max_db": 0.0013644672538142733,
+   "spectral_bias_db": -0.00015455771984303025,
+   "corr": 0.9999999349781019,
+   "seam_max_delta": 0.0,
+   "within_max_delta": 0.403935045003891
+  },
+  {
+   "check": "stream(seg6.0,ov1.0) vs oracle",
+   "rms_diff_db": -67.82407451102897,
+   "spectral_band_mean_db": 0.0009571391241377659,
+   "spectral_band_max_db": 0.005280783279938216,
+   "spectral_bias_db": -0.00028589781738494246,
+   "corr": 0.9999999184146783,
+   "seam_max_delta": 0.0,
+   "within_max_delta": 0.40358373522758484
+  }
+ ]
+}
