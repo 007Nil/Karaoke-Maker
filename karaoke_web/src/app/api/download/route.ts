@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 const MP3_DOWNLOAD_URL = process.env.MP3_DOWNLOAD_URL ?? "http://localhost:8002";
 
-/** Plain MP3 downloads. Karaoke tracks are served by /api/library/track. */
+/** Plain MP3 downloads. Karaoke tracks are served by /api/library/audio. */
 export async function GET(req: NextRequest) {
   const jobId = req.nextUrl.searchParams.get("job_id");
   if (!jobId) {

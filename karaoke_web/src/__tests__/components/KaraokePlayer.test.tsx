@@ -35,8 +35,8 @@ describe("KaraokePlayer", () => {
   it("loads both tracks and plays with the singer off at first", async () => {
     await show();
     expect(player.load).toHaveBeenCalledWith({
-      music: "/api/library/track?name=Song&track=music",
-      vocals: "/api/library/track?name=Song&track=vocals",
+      music: "/api/library/audio?name=Song&track=music",
+      vocals: "/api/library/audio?name=Song&track=vocals",
     });
     expect((StemPlayer as jest.Mock).mock.calls[0][0]).toEqual({ music: 100, vocals: 0 });
     expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();

@@ -63,7 +63,7 @@ Browser → Next.js /api/* → mp3-download    (port 8002)
 1. **Link**: `UrlInput` → `GET /api/video?url=` → `lib/youtube.ts` validates and cleans the link, then YouTube oEmbed gives title and thumbnail. If oEmbed is unreachable, fallback details are used so a job can still start.
 2. **MP3**: `POST /api/download-mp3 {video_url, video_title}` → `{job_id}` → poll `GET /api/mp3-status/{id}` every 3s → `GET /api/download?job_id=`, or `POST /api/save-to-server {job_id, sub_path}` to save under `<base>/MP3`
 3. **Karaoke**: `POST /api/karaoke {video_url}` → `{job_id}` → poll `GET /api/job/{id}` every 3s → at `done`, `library_name` names the saved song and "Play now" opens `/library?song=<name>`
-4. **Library**: `GET /api/library`, `GET /api/library/track?name=&track=` (`music` or `vocals`), `GET /api/library/lyrics?name=` → `{lyrics}` (empty when not found), `GET`/`PUT /api/settings {folder}`
+4. **Library**: `GET /api/library`, `GET /api/library/audio?name=&track=` (`music` or `vocals`; not called "track" because ad blockers block `/track?name=`), `GET /api/library/lyrics?name=` → `{lyrics}` (empty when not found), `GET`/`PUT /api/settings {folder}`
 
 `KaraokeStatusModal` handles both job kinds (`mode="karaoke" | "mp3"`), so both status endpoints must return `status`, `progress_message` and `error`. `lib/karaokeService.ts` holds the shared proxy helpers.
 

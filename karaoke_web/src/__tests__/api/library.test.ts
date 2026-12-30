@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { NextRequest } from "next/server";
 import { GET as getLyrics } from "@/app/api/library/lyrics/route";
-import { GET as getTrack } from "@/app/api/library/track/route";
+import { GET as getTrack } from "@/app/api/library/audio/route";
 import { GET as getJob } from "@/app/api/job/[id]/route";
 import { PUT as putSettings } from "@/app/api/settings/route";
 
@@ -24,7 +24,7 @@ describe("karaoke service routes", () => {
 
   it("passes tracks and lyrics on with the exact song name", async () => {
     mockFetch.mockResolvedValue({ ok: true, body: null, headers: new Headers({ "content-length": "0" }) });
-    const track = await getTrack(request("/api/library/track?name=a%26b&track=vocals"));
+    const track = await getTrack(request("/api/library/audio?name=a%26b&track=vocals"));
     expect(mockFetch.mock.calls[0][0]).toMatch(/\/library\/track\?name=a%26b&track=vocals$/);
     expect(track.headers.get("content-type")).toBe("audio/mpeg");
 
@@ -36,7 +36,7 @@ describe("karaoke service routes", () => {
 
   it("returns 404 for an unknown song", async () => {
     mockFetch.mockResolvedValue({ ok: false, status: 404 });
-    expect((await getTrack(request("/api/library/track?name=x&track=music"))).status).toBe(404);
+    expect((await getTrack(request("/api/library/audio?name=x&track=music"))).status).toBe(404);
   });
 
   it("handles an unreachable service and bad input", async () => {

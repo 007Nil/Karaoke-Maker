@@ -33,8 +33,9 @@ export const getLibrary = () => requestJson<Library>("/api/library");
 export const getLyrics = (name: string) =>
   requestJson<{ lyrics: string }>(`/api/library/lyrics?name=${encodeURIComponent(name)}`);
 
+// Ad blockers block URLs containing "/track?name=", so the path is "audio"
 export const trackUrl = (name: string, track: keyof Mix) =>
-  `/api/library/track?name=${encodeURIComponent(name)}&track=${track}`;
+  `/api/library/audio?name=${encodeURIComponent(name)}&track=${track}`;
 
 export async function startMp3Download(videoUrl: string, videoTitle?: string): Promise<{ job_id: string }> {
   const res = await fetch("/api/download-mp3", {
